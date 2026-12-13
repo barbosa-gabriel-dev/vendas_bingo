@@ -186,6 +186,33 @@
       background: #000;
     }
 
+    .resumo-contadores {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+
+    .contador-box {
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 8px 10px;
+      background: #f8fafc;
+      text-align: center;
+    }
+
+    .contador-box strong {
+      display: block;
+      font-size: 17px;
+      font-weight: 800;
+    }
+
+    .contador-box span {
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--muted);
+    }
+
     .filtros-row {
       display: flex;
       gap: 8px;
@@ -541,26 +568,34 @@
       <!-- ABA 2: LISTA DE VENDIDOS -->
       <section id="abaLista" class="hidden">
         <div class="card" style="padding: 12px;">
-          <div id="barraEscopoAdmin" class="filtros-row hidden">
-            <button id="filtroTodos" class="chip ativo" onclick="mudarEscopoVendedor('todos')">
-              Todos os Vendedores
-            </button>
-            <button id="filtroVendedor" class="chip" onclick="mudarEscopoVendedor('meu')">
-              Minhas Vendas
-            </button>
-            <select id="selectFiltroVendedor" style="margin-bottom:0; width:auto; padding:6px 10px; font-size:12px;" onchange="renderizarVendas()">
-              <option value="">Todos vendedores</option>
+          <div class="resumo-contadores">
+            <div class="contador-box">
+              <strong id="qtdDisponiveis">0</strong>
+              <span>CARTELAS DISPONÍVEIS</span>
+            </div>
+            <div class="contador-box">
+              <strong id="qtdVendidas">0</strong>
+              <span>CARTELAS VENDIDAS</span>
+            </div>
+          </div>
+
+          <div class="filtros-row">
+            <span style="font-size:12px; font-weight:700; color:var(--muted);">Todas as Vendas</span>
+            <select id="selectOrdenacaoVendas" style="margin-bottom:0; width:auto; padding:6px 10px; font-size:12px;" onchange="renderizarVendas()">
+              <option value="recentes">Ordem: Recentes</option>
+              <option value="antigos">Ordem: Antigos</option>
+              <option value="alfabetica">Ordem: Alfabética (A-Z)</option>
+              <option value="numero">Ordem: Nº Cartela</option>
             </select>
-            <button class="chip" style="margin-left: auto;" onclick="carregarVendas()">
+            <button class="chip" style="margin-left: auto;" onclick="atualizarAbaVendas()">
               🔄 Atualizar
             </button>
           </div>
 
-          <div id="barraEscopoVendedor" class="filtros-row">
-            <span style="font-size:12px; font-weight:700; color:var(--muted);">Minhas Cartelas Vendidas</span>
-            <button class="chip" style="margin-left: auto;" onclick="carregarVendas()">
-              🔄 Atualizar
-            </button>
+          <div id="barraEscopoAdmin" class="filtros-row hidden">
+            <select id="selectFiltroVendedor" style="margin-bottom:0; width:100%; padding:6px 10px; font-size:12px;" onchange="renderizarVendas()">
+              <option value="">Todos vendedores</option>
+            </select>
           </div>
 
           <div class="filtros-row">
@@ -572,7 +607,7 @@
           <input
             type="text"
             id="buscaVenda"
-            placeholder="Buscar por número da cartela ou comprador..."
+            placeholder="Buscar por número da cartela, comprador ou vendedor..."
             style="margin-bottom: 0;"
             oninput="renderizarVendas()"
           />
@@ -728,6 +763,19 @@
     </nav>
   </div>
 
+  <!-- MODAL DE CONFIRMAÇÃO DE VENDA DE CARTELA ATRIBUÍDA A OUTRO VENDEDOR -->
+  <div id="modalAtribuicaoVenda" class="modal-backdrop">
+    <div class="modal-box">
+      <p id="textoModalAtribuicao" class="modal-pergunta"></p>
+      <div class="modal-acoes">
+        <button type="button" class="btn-cancelar" onclick="fecharModalAtribuicaoVenda()">Cancelar</button>
+        <button type="button" id="btnConfirmarAtribuicaoVenda" class="btn-confirmar" onclick="confirmarVendaAtribuida()">
+          Sim, Vender
+        </button>
+      </div>
+    </div>
+  </div>
+
   <!-- MODAL DE CONFIRMAÇÃO DE PAGAMENTO -->
   <div id="modalBaixa" class="modal-backdrop">
     <div class="modal-box">
@@ -826,13 +874,13 @@
 
     let usuarioLogado = null;
     let statusSelecionado = "Pago";
-    let escopoVendedor = "meu";
     let filtroStatus = "Todos";
     let todasAsVendas = [];
     let listaVendedores = [];
     let vendaParaBaixa = null;
     let vendaEditando = null;
     let vendaExcluindo = null;
+    let vendaPendenteConfirmacao = null;
     let modoModalVendedor = "criar";
     let html5QrScanner = null;
     let destinoLeituraQr = "conferir";
@@ -882,12 +930,8 @@
       document.getElementById("bottomNav").classList.toggle("admin-nav", adminMode);
       document.getElementById("navAdmin").classList.toggle("hidden", !adminMode);
       document.getElementById("barraEscopoAdmin").classList.toggle("hidden", !adminMode);
-      document.getElementById("barraEscopoVendedor").classList.toggle("hidden", adminMode);
 
-      escopoVendedor = adminMode ? "todos" : "meu";
       if (adminMode) {
-        document.getElementById("filtroTodos").classList.add("ativo");
-        document.getElementById("filtroVendedor").classList.remove("ativo");
         carregarVendedoresEAtribuicoes();
       } else {
         document.getElementById("abaAdminCartelas").classList.add("hidden");
@@ -895,7 +939,7 @@
       }
 
       trocarAba("venda");
-      carregarVendas();
+      atualizarAbaVendas();
     }
 
     function sairConta() {
@@ -968,6 +1012,54 @@
       document.getElementById("btnPendente").className = status === "Pendente" ? "toggle-btn active-pendente" : "toggle-btn";
     }
 
+    async function enviarRegistroVenda(payloadVenda, confirmarAtribuicao = false) {
+      const btn = document.getElementById("btnSalvarVenda");
+      btn.disabled = true;
+      btn.textContent = "Salvando...";
+
+      try {
+        const res = await chamarApi({
+          ...payloadVenda,
+          confirmar_atribuicao: confirmarAtribuicao
+        });
+
+        if (!res.sucesso) {
+          if (res.precisa_confirmacao) {
+            vendaPendenteConfirmacao = payloadVenda;
+            document.getElementById("textoModalAtribuicao").textContent = res.mensagem;
+            document.getElementById("modalAtribuicaoVenda").classList.add("aberto");
+            return;
+          }
+          setMsg("msgApp", res.mensagem || "Não foi possível registrar.", "err");
+          return;
+        }
+
+        vendaPendenteConfirmacao = null;
+        setMsg("msgApp", res.mensagem, "ok");
+        document.getElementById("numCartela").value = "";
+        document.getElementById("nomeComprador").value = "";
+        document.getElementById("numCartela").focus();
+        await atualizarAbaVendas();
+      } catch (err) {
+        setMsg("msgApp", "Erro ao registrar venda.", "err");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Salvar Venda";
+      }
+    }
+
+    function fecharModalAtribuicaoVenda() {
+      vendaPendenteConfirmacao = null;
+      document.getElementById("modalAtribuicaoVenda").classList.remove("aberto");
+    }
+
+    async function confirmarVendaAtribuida() {
+      if (!vendaPendenteConfirmacao) return;
+      const payload = { ...vendaPendenteConfirmacao };
+      fecharModalAtribuicaoVenda();
+      await enviarRegistroVenda(payload, true);
+    }
+
     async function registrarVenda() {
       limparMsg("msgApp");
       const numCartela = document.getElementById("numCartela").value.trim();
@@ -978,36 +1070,14 @@
         return;
       }
 
-      const btn = document.getElementById("btnSalvarVenda");
-      btn.disabled = true;
-      btn.textContent = "Salvando...";
-
-      try {
-        const res = await chamarApi({
-          acao: "registrarVenda",
-          numero_cartela: numCartela,
-          comprador,
-          pago: statusSelecionado === "Pago",
-          vendedor_login: usuarioLogado.login,
-          vendedor_nome: usuarioLogado.nome
-        });
-
-        if (!res.sucesso) {
-          setMsg("msgApp", res.mensagem || "Não foi possível registrar.", "err");
-          return;
-        }
-
-        setMsg("msgApp", res.mensagem, "ok");
-        document.getElementById("numCartela").value = "";
-        document.getElementById("nomeComprador").value = "";
-        document.getElementById("numCartela").focus();
-        carregarVendas();
-      } catch (err) {
-        setMsg("msgApp", "Erro ao registrar venda.", "err");
-      } finally {
-        btn.disabled = false;
-        btn.textContent = "Salvar Venda";
-      }
+      await enviarRegistroVenda({
+        acao: "registrarVenda",
+        numero_cartela: numCartela,
+        comprador,
+        pago: statusSelecionado === "Pago",
+        vendedor_login: usuarioLogado.login,
+        vendedor_nome: usuarioLogado.nome
+      }, false);
     }
 
     function trocarAba(aba) {
@@ -1028,7 +1098,7 @@
       document.getElementById("navConferir").classList.toggle("ativo", isConferir);
       document.getElementById("navAdmin").classList.toggle("ativo", isAdminTab);
 
-      if (isLista) carregarVendas();
+      if (isLista) atualizarAbaVendas();
       if (isAdminTab) carregarVendedoresEAtribuicoes();
     }
 
@@ -1099,19 +1169,26 @@
       }
     }
 
-    function mudarEscopoVendedor(escopo) {
-      escopoVendedor = escopo;
-      document.getElementById("filtroTodos").classList.toggle("ativo", escopo === "todos");
-      document.getElementById("filtroVendedor").classList.toggle("ativo", escopo === "meu");
-      renderizarVendas();
-    }
-
     function mudarFiltroStatus(status) {
       filtroStatus = status;
       document.getElementById("stTodos").classList.toggle("ativo", status === "Todos");
       document.getElementById("stPendente").classList.toggle("ativo", status === "Pendente");
       document.getElementById("stPago").classList.toggle("ativo", status === "Pago");
       renderizarVendas();
+    }
+
+    async function atualizarContadoresCartelas() {
+      try {
+        const res = await chamarApi({ acao: "resumoBase" });
+        if (res.sucesso) {
+          document.getElementById("qtdDisponiveis").textContent = String(res.cartelas_disponiveis ?? 0);
+          document.getElementById("qtdVendidas").textContent = String(res.cartelas_vendidas ?? 0);
+        }
+      } catch (err) {}
+    }
+
+    async function atualizarAbaVendas() {
+      await Promise.all([carregarVendas(), atualizarContadoresCartelas()]);
     }
 
     async function carregarVendas() {
@@ -1129,14 +1206,12 @@
     function renderizarVendas() {
       const container = document.getElementById("listaVendasContainer");
       const termo = document.getElementById("buscaVenda").value.trim().toLowerCase();
-      const selectVend = document.getElementById("selectFiltroVendedor").value;
+      const selectVend = document.getElementById("selectFiltroVendedor");
+      const vendFiltro = selectVend ? selectVend.value : "";
+      const ordem = document.getElementById("selectOrdenacaoVendas").value;
 
       const filtradas = todasAsVendas.filter((v) => {
-        if (!isAdmin() || escopoVendedor === "meu") {
-          if (String(v.vendedor_login).toLowerCase() !== String(usuarioLogado.login).toLowerCase()) {
-            return false;
-          }
-        } else if (selectVend && String(v.vendedor_login).toLowerCase() !== selectVend.toLowerCase()) {
+        if (isAdmin() && vendFiltro && String(v.vendedor_login).toLowerCase() !== vendFiltro.toLowerCase()) {
           return false;
         }
 
@@ -1153,6 +1228,14 @@
         }
         return true;
       });
+
+      if (ordem === "antigos") {
+        filtradas.reverse();
+      } else if (ordem === "alfabetica") {
+        filtradas.sort((a, b) => String(a.comprador || "").localeCompare(String(b.comprador || ""), "pt-BR", { sensitivity: "base" }));
+      } else if (ordem === "numero") {
+        filtradas.sort((a, b) => Number(a.numero_cartela) - Number(b.numero_cartela));
+      }
 
       if (filtradas.length === 0) {
         container.innerHTML = `<div class="card" style="text-align:center; color:var(--muted);">Nenhuma cartela encontrada.</div>`;
@@ -1223,7 +1306,7 @@
           return;
         }
         setMsg("msgApp", res.mensagem, "ok");
-        await carregarVendas();
+        await atualizarAbaVendas();
       } catch (err) {
         fecharModalBaixa();
         setMsg("msgApp", "Erro de conexão ao confirmar pagamento.", "err");
@@ -1276,7 +1359,7 @@
           return;
         }
         setMsg("msgApp", res.mensagem, "ok");
-        await carregarVendas();
+        await atualizarAbaVendas();
       } catch (err) {
         fecharModalEditar();
         setMsg("msgApp", "Erro de conexão ao editar venda.", "err");
@@ -1315,7 +1398,7 @@
           return;
         }
         setMsg("msgApp", res.mensagem, "ok");
-        await carregarVendas();
+        await atualizarAbaVendas();
       } catch (err) {
         fecharModalExcluir();
         setMsg("msgApp", "Erro de conexão ao excluir venda.", "err");
@@ -1355,6 +1438,8 @@
           } else {
             el.innerHTML = `Total gerado: <strong>${res.total_cartelas}</strong> (última: <strong>${String(res.maior_numero).padStart(4, "0")}</strong>) • Próximo lote inicia em <strong>${String(res.proximo_numero).padStart(4, "0")}</strong>.`;
           }
+          document.getElementById("qtdDisponiveis").textContent = String(res.cartelas_disponiveis ?? 0);
+          document.getElementById("qtdVendidas").textContent = String(res.cartelas_vendidas ?? 0);
         }
       } catch (err) {}
     }
