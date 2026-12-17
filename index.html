@@ -232,6 +232,19 @@
       color: #334155;
     }
 
+
+    .marcador-exibicao {
+      margin-left: auto;
+      font-size: 12px;
+      font-weight: 800;
+      color: var(--text);
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 5px 10px;
+      white-space: nowrap;
+    }
+
     .chip.ativo {
       background: var(--primary);
       color: #fff;
@@ -602,6 +615,7 @@
             <button id="stTodos" class="chip ativo" onclick="mudarFiltroStatus('Todos')">Todos</button>
             <button id="stPendente" class="chip" onclick="mudarFiltroStatus('Pendente')">Pendentes</button>
             <button id="stPago" class="chip" onclick="mudarFiltroStatus('Pago')">Pagos</button>
+            <span id="contadorExibicaoVendas" class="marcador-exibicao">0 cartelas</span>
           </div>
 
           <input
@@ -1235,6 +1249,11 @@
         filtradas.sort((a, b) => String(a.comprador || "").localeCompare(String(b.comprador || ""), "pt-BR", { sensitivity: "base" }));
       } else if (ordem === "numero") {
         filtradas.sort((a, b) => Number(a.numero_cartela) - Number(b.numero_cartela));
+      }
+
+      const elContadorExibicao = document.getElementById("contadorExibicaoVendas");
+      if (elContadorExibicao) {
+        elContadorExibicao.textContent = `${filtradas.length} ${filtradas.length === 1 ? "cartela" : "cartelas"}`;
       }
 
       if (filtradas.length === 0) {
@@ -1898,7 +1917,7 @@
     }
 
     function escaparAspas(str) {
-      return String(str || "").replace(/'/g, "\\'");
+      return String(str || "").replace(/'/g, "\'");
     }
   </script>
 </body>
